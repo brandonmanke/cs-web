@@ -95,8 +95,34 @@ const TEX_ALBEDO: Record<string, [number, number, number]> = {
   deck: [0.36, 0.41, 0.45],
   tech: [0.36, 0.40, 0.44],
   hazard: [0.68, 0.54, 0.18],
+  metro_tile: [0.68, 0.72, 0.72],
+  metro_floor: [0.34, 0.36, 0.39],
+  metro_tunnel: [0.28, 0.30, 0.33],
+  metro_train: [0.58, 0.63, 0.68],
+  metro_sign: [0.35, 0.45, 0.58],
   light: [1.35, 1.25, 0.98],
   light_cool: [0.98, 1.25, 1.38],
+  light_flicker: [0.96, 1.22, 1.38],
+};
+
+/**
+ * Per-surface Source-style wet/glazed specular intensity (0 = matte, up to 0.7).
+ * Drives subtle grazing Fresnel sheen + puddle/tile micro-breakup + real-time
+ * muzzle-flash specular glint on damp floors, ceramic subway tiles, and steel.
+ */
+const TEX_SPECULAR: Record<string, number> = {
+  metro_floor: 0.62,
+  metro_tile: 0.46,
+  metro_train: 0.68,
+  metro_tunnel: 0.24,
+  metal: 0.36,
+  alloy: 0.42,
+  deck: 0.38,
+  tech: 0.28,
+  asphalt: 0.22,
+  concrete_dark: 0.18,
+  grate: 0.32,
+  container: 0.28,
 };
 
 function albedoOf(tex: string): [number, number, number] {
@@ -760,20 +786,24 @@ export function sampleLight(pos: Vec3, lights: MapLight[], ambient: [number, num
 }
 
 /**
- * GoldSrc world shader extension:
+ * GoldSrc/Source world shader extension:
  * 1. `r_detailtextures`: multiplies subtle high-frequency grit up close.
  * 2. Dynamic `dlight` muzzle flashes: up to 4 real-time point flashes light up
  *    walls, floors and crates when weapons fire in dark tunnels/interiors.
+ * 3. Source wet/glazed Fresnel specular sheen + muzzle-flash Blinn-Phong glint
+ *    on damp floors, glazed subway tiles, and brushed steel surfaces.
  */
 function applyWorldShader(
   material: THREE.MeshBasicMaterial,
   detail: THREE.Texture | null,
   flashes: WorldFlashUniforms,
+  specular: number,
 ): void {
   material.onBeforeCompile = (shader) => {
     if (detail) shader.uniforms.uDetailMap = { value: detail };
     shader.uniforms.uFlashPos = { value: flashes.positions };
     shader.uniforms.uFlashColor = { value: flashes.colors };
+    shader.uniforms.uSpecular = { value: specular };
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -800,30 +830,112 @@ function applyWorldShader(
     const flashPars =
       `uniform vec3 uFlashPos[${MAX_WORLD_FLASHES}];\n` +
       `uniform vec3 uFlashColor[${MAX_WORLD_FLASHES}];\n` +
+      "uniform float uSpecular;\n" +
       "varying float vDetailDist;\nvarying vec3 vWorldPos;\nvarying vec3 vWorldNorm;\n";
 
+    const wetBreakup = detail
+      ? "smoothstep( 0.25, 0.85, texture2D( uDetailMap, vWorldPos.xz * 0.0085 + vWorldPos.xy * 0.004 ).r )"
+      : "0.75";
+
     const flashApply =
-      "\n\tvec3 dlight = vec3( 0.0 );\n" +
+      "\n\tvec3 wn = normalize( vWorldNorm );\n" +
+      "\tvec3 viewDir = normalize( cameraPosition - vWorldPos );\n" +
+      "\tvec3 dlight = vec3( 0.0 );\n" +
+      "\tvec3 dspec = vec3( 0.0 );\n" +
       `\tfor ( int i = 0; i < ${MAX_WORLD_FLASHES}; i++ ) {\n` +
       "\t\tvec3 fc = uFlashColor[i];\n" +
       "\t\tif ( fc.r + fc.g + fc.b > 0.001 ) {\n" +
       "\t\t\tvec3 toL = uFlashPos[i] - vWorldPos;\n" +
       "\t\t\tfloat d = length( toL );\n" +
-      "\t\t\tif ( d < 320.0 ) {\n" +
-      "\t\t\t\tfloat att = 1.0 - d / 320.0;\n" +
-      "\t\t\t\tfloat ndl = max( 0.18, dot( normalize( vWorldNorm ), toL / max( d, 1.0 ) ) );\n" +
+      "\t\t\tif ( d < 340.0 ) {\n" +
+      "\t\t\t\tvec3 ldir = toL / max( d, 1.0 );\n" +
+      "\t\t\t\tfloat att = 1.0 - d / 340.0;\n" +
+      "\t\t\t\tfloat ndl = max( 0.18, dot( wn, ldir ) );\n" +
       "\t\t\t\tdlight += fc * ( att * att * ndl );\n" +
+      "\t\t\t\tif ( uSpecular > 0.01 ) {\n" +
+      "\t\t\t\t\tvec3 hdir = normalize( ldir + viewDir );\n" +
+      "\t\t\t\t\tfloat sp = pow( max( 0.0, dot( wn, hdir ) ), 26.0 );\n" +
+      "\t\t\t\t\tdspec += fc * ( att * att * sp * uSpecular * 0.85 );\n" +
+      "\t\t\t\t}\n" +
       "\t\t\t}\n" +
       "\t\t}\n" +
       "\t}\n" +
+      "\tvec3 envSheen = vec3( 0.0 );\n" +
+      "\tif ( uSpecular > 0.01 ) {\n" +
+      "\t\tfloat fres = pow( 1.0 - max( 0.0, dot( wn, viewDir ) ), 3.2 );\n" +
+      `\t\tfloat wet = mix( 0.45, 1.15, ${wetBreakup} );\n` +
+      "\t\tfloat distFade = smoothstep( 1800.0, 120.0, vDetailDist );\n" +
+      "\t\tenvSheen = reflectedLight.indirectDiffuse * ( fres * uSpecular * 0.55 * wet * distFade ) + dspec * wet;\n" +
+      "\t}\n" +
       "\treflectedLight.indirectDiffuse += dlight;\n";
+
+    const specAdd = "\n\toutgoingLight += envSheen;\n";
 
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>\n${detailPars}${flashPars}`)
       .replace("#include <map_fragment>", `#include <map_fragment>${detailApply}`)
-      .replace("#include <aomap_fragment>", `${flashApply}\t#include <aomap_fragment>`);
+      .replace("#include <aomap_fragment>", `${flashApply}\t#include <aomap_fragment>`)
+      .replace("#include <envmap_fragment>", `${specAdd}\t#include <envmap_fragment>`);
   };
-  material.customProgramCacheKey = () => (detail ? "goldsrc-world-detail-dlight" : "goldsrc-world-dlight");
+  const key = `source-world-${detail ? "d" : "n"}-${specular > 0 ? "s" : "m"}`;
+  material.customProgramCacheKey = () => key;
+}
+
+/**
+ * Soft additive Source/HL2-style volumetric light shafts hanging below bright
+ * ceiling fixtures (purely visual, depthWrite: false, zero collision).
+ */
+function buildLightCones(lights: MapLight[], hasSun: boolean): THREE.Object3D[] {
+  const out: THREE.Object3D[] = [];
+  // Keep sunlit outdoor maps crisp; add volumetric shafts primarily for moody indoor/night lights.
+  const coneGeo = new THREE.CylinderGeometry(14, 78, 132, 14, 1, true);
+  coneGeo.translate(0, -66, 0);
+
+  for (const light of lights) {
+    if (light.intensity < 1.05 || light.pos[1] < 140) continue;
+    // On sunlit maps only hang cones on indoor warm lamps, not high sky-facing fixtures.
+    if (hasSun && light.pos[1] > 280) continue;
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uColor: { value: new THREE.Color(light.color[0], light.color[1], light.color[2]) },
+        uOpacity: { value: Math.min(0.11, 0.045 + light.intensity * 0.035) },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewDir;
+        void main() {
+          vUv = uv;
+          vec4 mv = modelViewMatrix * vec4( position, 1.0 );
+          vNormalV = normalize( normalMatrix * normal );
+          vViewDir = normalize( -mv.xyz );
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewDir;
+        void main() {
+          float edge = pow( abs( dot( normalize( vNormalV ), normalize( vViewDir ) ) ), 1.7 );
+          float vertical = smoothstep( 0.0, 0.72, vUv.y ) * smoothstep( 1.0, 0.86, vUv.y );
+          gl_FragColor = vec4( uColor, edge * vertical * uOpacity );
+        }
+      `,
+    });
+    const mesh = new THREE.Mesh(coneGeo, mat);
+    mesh.position.set(light.pos[0], light.pos[1] + 6, light.pos[2]);
+    mesh.name = "fx:lightcone";
+    mesh.frustumCulled = true;
+    out.push(mesh);
+  }
+  return out;
 }
 
 export interface BuiltMap {
@@ -861,8 +973,12 @@ export function buildMapGeometry(
   const aabbs = buildBrushAabbs(solidBrushes);
 
   // Light panels and glass glow on their own; everything else gets a lightmap chart.
+  // Values > 1.0 trigger subtle HDR bloom in Renderer's UnrealBloomPass!
   const emission: Record<string, Vec3> = {
-    light: [1.45, 1.34, 1.05], light_cool: [1.05, 1.32, 1.45], glass: [1, 1, 1],
+    light: [1.85, 1.62, 1.18],
+    light_cool: [1.22, 1.65, 1.92],
+    light_flicker: [1.20, 1.60, 1.88],
+    glass: [1, 1, 1],
   };
   const faces = brushes.flatMap((brush) => brushFaces(brush));
   const charts = faces.map((face) => (emission[face.tex] ? null : chartFace(face)));
@@ -1010,7 +1126,7 @@ export function buildMapGeometry(
     else {
       material.lightMap = lightMap;
       material.lightMapIntensity = Math.PI;
-      applyWorldShader(material, detail, flashUniforms);
+      applyWorldShader(material, detail, flashUniforms, TEX_SPECULAR[tex] ?? 0);
     }
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = true;
@@ -1056,7 +1172,7 @@ export function buildMapGeometry(
       obj.position.set(...prop.pos);
       obj.rotation.y = prop.yaw;
       if (prop.scale) obj.scale.setScalar(prop.scale);
-      const liftY = prop.model === "lamp_ind" ? -28 : 24;
+      const liftY = prop.model === "lamp_ind" || prop.model === "metro_sign" ? -28 : 24;
       const lp = sampleLightProbe(
         [prop.pos[0], prop.pos[1] + liftY, prop.pos[2]],
         lights, ambient, countingProbe, sun,
@@ -1066,13 +1182,18 @@ export function buildMapGeometry(
       const b = 0.32 + lp.tint[2] * 0.78;
       obj.traverse((child) => {
         if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial) {
-          child.material.color.setRGB(r, g, b);
-          child.material.envMapIntensity = 0.32;
+          // Leave backlit signs and glowing LEDs untinted so they bloom cleanly.
+          if (child.material.emissiveIntensity <= 0.1) {
+            child.material.color.setRGB(r, g, b);
+          }
+          child.material.envMapIntensity = 0.38;
         }
       });
       meshes.push(obj);
     }
   }
+
+  meshes.push(...buildLightCones(lights, Boolean(sun)));
 
   return { meshes, shadowRays, luxelCount: gathers.length, atlasHeight };
 }

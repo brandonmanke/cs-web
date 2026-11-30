@@ -46,6 +46,12 @@ export interface ViewmodelPose {
   speedH: number;
   onGround: boolean;
   tickAlpha: number;
+  /** Optional Source feel inputs (safe defaults keep headless tests working). */
+  lookDx?: number;
+  lookDy?: number;
+  strafe?: number;
+  ducked?: boolean;
+  velY?: number;
 }
 
 export class Viewmodel {
@@ -56,10 +62,24 @@ export class Viewmodel {
   private nextShell = 0;
   /** This frame's view bob, for the camera to share. */
   bob = 0;
+  /** This frame's landing spring dip (in units), shared with the camera. */
+  landDip = 0;
+  /** This frame's subtle Source strafe roll angle (radians), shared with the camera. */
+  strafeRoll = 0;
   private bobTime = 0;
   private idle = 0;
   private kickYaw = 0;
   private kickRoll = 0;
+  private swayX = 0;
+  private swayY = 0;
+  private swayYaw = 0;
+  private swayPitch = 0;
+  private crouchBlend = 0;
+  private landVel = 0;
+  private wasOnGround = true;
+  private lastVelY = 0;
+  private inspect = 0;
+  private blowback = 0;
   private readonly flashLight: THREE.PointLight;
 
   private model: THREE.Group | null = null;
@@ -140,6 +160,14 @@ export class Viewmodel {
   reset(): void {
     this.draw = 1;
     this.kick = this.slash = this.flashTime = this.reloadDuration = this.lastReloadTicks = 0;
+    this.inspect = 0;
+    this.blowback = 0;
+  }
+
+  /** Trigger Source-style weapon inspect (KeyF), cancelled by firing/reloading/drawing. */
+  triggerInspect(): void {
+    if (this.draw > 0.1 || this.reloadDuration > 0 || this.slash > 0) return;
+    this.inspect = 1;
   }
 
   /** Observe every sim tick so a slow render frame cannot miss reload start. */
@@ -156,11 +184,13 @@ export class Viewmodel {
 
   onShot(): void {
     this.draw = 0; // an accepted shot means the sim has finished drawing
+    this.inspect = 0;
     if (this.weaponId === WeaponId.knife) {
       this.slash = 1;
       return;
     }
     this.kick = 1;
+    this.blowback = 1;
     this.flashTime = 0.045;
     this.flash.material.rotation = Math.random() * Math.PI;
     this.flash.scale.setScalar(7 + Math.random() * 4);
@@ -190,15 +220,49 @@ export class Viewmodel {
 
   update(dt: number, pose: ViewmodelPose): void {
     this.kick = Math.max(0, this.kick - dt * 8.5);
+    this.blowback = Math.max(0, this.blowback - dt * 15);
     this.slash = Math.max(0, this.slash - dt * 3.8);
     this.draw = Math.max(0, this.draw - dt * 4);
+    if (this.reloadDuration > 0) this.inspect = 0;
+    this.inspect = Math.max(0, this.inspect - dt * 0.42);
+
+    // Source-style landing spring dip (impulses both gun and camera softly).
+    if (!this.wasOnGround && pose.onGround) {
+      const impact = Math.min(1.0, Math.abs(this.lastVelY) / 420);
+      this.landVel -= 14 + impact * 24;
+    }
+    this.wasOnGround = pose.onGround;
+    if (pose.velY !== undefined) this.lastVelY = pose.velY;
+    // Critically damped spring back to 0.
+    const springK = 165, damp = 21;
+    this.landVel += (-springK * this.landDip - damp * this.landVel) * dt;
+    this.landDip = Math.max(-2.6, Math.min(1.2, this.landDip + this.landVel * dt));
+
+    // Inertial mouse sway (clamped so flicks feel weighty, never floaty).
+    const lookDx = pose.lookDx ?? 0;
+    const lookDy = pose.lookDy ?? 0;
+    const swayDecay = Math.min(1, dt * 13);
+    this.swayX = THREE.MathUtils.clamp(this.swayX + lookDx * 5.2, -1.35, 1.35);
+    this.swayY = THREE.MathUtils.clamp(this.swayY - lookDy * 4.4, -1.05, 1.05);
+    this.swayYaw = THREE.MathUtils.clamp(this.swayYaw + lookDx * 0.32, -0.095, 0.095);
+    this.swayPitch = THREE.MathUtils.clamp(this.swayPitch + lookDy * 0.28, -0.08, 0.08);
+    this.swayX += (0 - this.swayX) * swayDecay;
+    this.swayY += (0 - this.swayY) * swayDecay;
+    this.swayYaw += (0 - this.swayYaw) * swayDecay;
+    this.swayPitch += (0 - this.swayPitch) * swayDecay;
+
+    // Subtle Source strafe tilt (cl_rollangle) and crouch tuck.
+    const targetRoll = -(pose.strafe ?? 0) * (pose.onGround ? 0.014 : 0.008);
+    this.strafeRoll += (targetRoll - this.strafeRoll) * Math.min(1, dt * 11);
+    const targetCrouch = pose.ducked ? 1 : 0;
+    this.crouchBlend += (targetCrouch - this.crouchBlend) * Math.min(1, dt * 12);
 
     // Flash decay.
     this.flashTime = Math.max(0, this.flashTime - dt);
     const lit = this.flashTime > 0;
     this.flash.visible = lit;
     this.flashLight.visible = lit;
-    this.flashLight.intensity = lit ? 2.6 : 0;
+    this.flashLight.intensity = lit ? 3.2 : 0;
 
     for (const shell of this.shells) {
       if (shell.ttl <= 0) continue;
@@ -216,6 +280,7 @@ export class Viewmodel {
     this.idle += dt;
     const bob = viewBob(this.bobTime, pose.onGround ? pose.speedH : 0);
     this.bob += (bob - this.bob) * Math.min(1, dt * 12);
+    const bobSide = pose.onGround ? Math.sin(this.bobTime * Math.PI / 0.8) * Math.min(1, pose.speedH / 250) * 0.34 : 0;
     const breath = Math.sin(this.idle * 1.3);
 
     // Normalize the countdown observed from the sim, including frame fractions.
@@ -237,7 +302,8 @@ export class Viewmodel {
     }
     if (this.action) {
       this.action.position.copy(this.actionBase);
-      this.action.position.z += rack * (pistol ? 1.6 : 2.5);
+      const fireCycle = this.weaponId === WeaponId.awp ? 0 : this.blowback * (pistol ? 1.55 : 1.85);
+      this.action.position.z += Math.max(rack * (pistol ? 1.6 : 2.5), fireCycle);
       this.action.rotation.z = this.weaponId === WeaponId.awp ? rack * 0.8 : 0;
     }
     if (this.supportHand && this.supportSleeve && this.magazine && this.action) {
@@ -255,6 +321,11 @@ export class Viewmodel {
       poseSupportSleeve(this.supportSleeve, this.supportHand);
     }
 
+    // Smooth cinematic weapon inspect envelope (0 -> 1 -> 0 over ~2.3s).
+    const ins = this.inspect > 0
+      ? ease(1 - this.inspect, 0, 0.22) * (1 - ease(1 - this.inspect, 0.72, 1))
+      : 0;
+
     const target = this.target.copy(BASE);
     if (this.weaponId === WeaponId.knife) {
       // Tactical knife carry: held forward-right with the wrist naturally aligned.
@@ -266,22 +337,25 @@ export class Viewmodel {
       target.z -= 3.2;
     }
     target.lerp(LOWERED, this.draw * this.draw);
-    target.x -= reload * (pistol ? 2 : 3.2);
-    target.y += reload * 1.4;
-    target.z += reload * 0.7;
+    target.x -= reload * (pistol ? 2 : 3.2) + ins * 2.2 + this.crouchBlend * 0.45;
+    target.y += reload * 1.4 + ins * 0.9 - this.crouchBlend * 0.35;
+    target.z += reload * 0.7 + ins * 1.6;
     const settle = Math.sin((1 - this.draw) * Math.PI) * this.draw;
     const slashArc = Math.sin(this.slash * Math.PI);
     this.rig.position.set(
-      target.x - slashArc * 5.2,
-      target.y + breath * 0.05 + this.kick * 0.25 - slashArc * 1.4,
-      target.z - this.bob * 0.4 + this.kick * 1.4 - slashArc * 3.8,
+      target.x - slashArc * 5.2 + this.swayX + bobSide,
+      target.y + breath * 0.05 + this.kick * 0.28 - slashArc * 1.4 + this.swayY + this.landDip * 0.42,
+      target.z - this.bob * 0.42 + this.kick * 1.65 - slashArc * 3.8,
     );
     // A knife angles cleanly across the right view so the flat of the blade reads.
     const blade = this.weaponId === WeaponId.knife ? 1 : 0;
     this.rig.rotation.set(
-      blade * 0.22 + BASE_ROTATION.x + this.kick * 0.055 - slashArc * 0.42 + reload * (pistol ? 0.38 : 0.16) + this.draw * 0.4 - settle * 0.15,
-      blade * 0.38 + BASE_ROTATION.y + this.kick * this.kickYaw + slashArc * 0.75 + reload * 0.55,
-      blade * 0.22 + BASE_ROTATION.z + this.kick * this.kickRoll + slashArc * 0.55 + breath * 0.004 - reload * 0.45 +
+      blade * 0.22 + BASE_ROTATION.x + this.kick * 0.068 - slashArc * 0.42 + reload * (pistol ? 0.38 : 0.16) +
+        this.draw * 0.4 - settle * 0.15 + this.swayPitch + this.landDip * 0.03 + ins * 0.16,
+      blade * 0.38 + BASE_ROTATION.y + this.kick * this.kickYaw + slashArc * 0.75 + reload * 0.55 +
+        this.swayYaw + ins * 0.78,
+      blade * 0.22 + BASE_ROTATION.z + this.kick * this.kickRoll + slashArc * 0.55 + breath * 0.004 -
+        reload * 0.45 + this.strafeRoll * 2.8 - this.crouchBlend * 0.045 - ins * 0.32 +
         this.draw * (this.weaponId === WeaponId.knife ? -0.9 : pistol ? 0.4 : 0.18),
     );
   }

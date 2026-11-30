@@ -8,6 +8,7 @@ import type { MapDef } from "./map/mapdef";
 import { DEPOT } from "./map/maps/depot";
 import { DUSTYARD } from "./map/maps/dustyard";
 import { FOUNDRY } from "./map/maps/foundry";
+import { METRO } from "./map/maps/metro";
 import { PRACTICE } from "./map/maps/practice";
 import { RELAY } from "./map/maps/relay";
 import { SILO } from "./map/maps/silo";
@@ -51,6 +52,7 @@ const listenerFwd = new THREE.Vector3();
 const listenerUp = new THREE.Vector3();
 
 const MAPS: Record<string, MapDef> = {
+  metro: METRO,
   dustyard: DUSTYARD,
   foundry: FOUNDRY,
   depot: DEPOT,
@@ -67,7 +69,7 @@ const MODE_LABELS: Record<number, string> = {
 
 function chooseMap(): MapDef {
   const requested = new URLSearchParams(location.search).get("map");
-  return MAPS[requested ?? ""] ?? DUSTYARD;
+  return MAPS[requested ?? ""] ?? METRO;
 }
 
 /**
@@ -117,6 +119,7 @@ async function boot(): Promise<void> {
   const viewmodel = new Viewmodel(renderer.weaponCamera);
   const deathCam = new DeathCam();
   const map = chooseMap();
+  audio.setAmbience(map.name === "metro" ? "metro" : "none");
   const menu = new Menu(
     audio,
     touch.active,
@@ -281,12 +284,19 @@ async function boot(): Promise<void> {
     renderer.updatePlayers(prev, curr, alpha, dt, curr.localIndex);
     renderer.updateEffects(dt);
     viewmodel.setWeapon(curr.weapon);
+    if (input.consumeInspect()) viewmodel.triggerInspect();
+    const [lookDx, lookDy] = input.consumeLookDelta();
     // Scoped, the viewmodel would sit across the middle of the scope image.
     viewmodel.setHidden(curr.zoom > 0 || (curr.flags & Flags.alive) === 0);
     viewmodel.update(dt, {
       speedH: curr.speedH,
       onGround: (curr.flags & Flags.onGround) !== 0,
       tickAlpha: alpha,
+      lookDx,
+      lookDy,
+      strafe: input.strafeAxis,
+      ducked: (curr.flags & Flags.ducked) !== 0,
+      velY: (curr.origin[1]! - prev.origin[1]!) / TICK_SECONDS,
     });
     hud.setScoreboard(input.scoreboard);
     hud.update(curr, dt);
@@ -294,6 +304,7 @@ async function boot(): Promise<void> {
     renderer.render(
       prev, curr, alpha, dt,
       death?.yaw ?? input.yaw, death?.pitch ?? input.pitch, viewmodel.bob, death?.eyeHeight,
+      viewmodel.strafeRoll, viewmodel.landDip,
     );
     // Ears follow the camera, after it has been placed for this frame.
     renderer.camera.getWorldPosition(listenerPos);

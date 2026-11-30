@@ -51,8 +51,13 @@ this project (no copyrighted source material):
 | `t_vest.jpg` | Weathered olive-drab canvas tactical chest rig with brass snaps and stitched pouches | Original (project license) |
 | `t_cloth.jpg`, `ct_cloth.jpg` | Seamless khaki/olive guerrilla BDU twill cloth and dark navy/slate SWAT urban BDU variant | Original (project license) |
 | `glove.jpg` | Scuffed black Nomex and grained leather combat glove material with Kevlar double-stitching | Original (project license) |
-| `gunmetal.jpg` | Seamless worn parkerized/blued firearm steel with horizontal machining grain | Original (project license) |
+| `gunmetal.jpg` | Seamless worn parkerized/blued firearm steel with horizontal machining grain and scratches | Original (project license) |
 | `ak_wood.jpg` | Seamless Russian AK-47 shellac laminated birch stock wood grain | Original (project license) |
+| `metro_tile.jpg` | Seamless grimy off-white ceramic underground subway wall tiles with slate-teal stripe and damp streaks | Original (project license) |
+| `metro_floor.jpg` | Seamless damp dark speckled terrazzo / weathered concrete subway platform floor tiles | Original (project license) |
+| `metro_tunnel.jpg` | Seamless dark ribbed cast-iron and concrete underground subway tunnel lining segments | Original (project license) |
+| `metro_train.jpg` | Seamless weathered brushed stainless-steel 1990s commuter subway car exterior cladding | Original (project license) |
+| `metro_sign.jpg` | Illuminated weathered navy enamel underground metro platform wayfinding sign ("LINE 4 / PLATFORM A / EXIT") | Original (project license) |
 
 ---
 
@@ -85,6 +90,10 @@ original textures above):
 | `hand_gun_r.glb`, `hand_rifle_l.glb`, `hand_pistol_l.glb`, `hand_knife_r.glb` | Continuous sculpted first-person tactical gloved hands | Original (project license) |
 | `sleeve_ct.glb`, `sleeve_t.glb` | Wrinkled BDU forearm sleeves with leather glove gauntlets (CT navy / T khaki) | Original (project license) |
 | `ct_gasmask.glb` | Dual-lens SAS-style tactical respirator gas mask with side filter canister | Original (project license) |
+| `metro_bench.glb` | Slatted weathered wood and cast-iron underground subway platform bench | Original (project license) |
+| `turnstile.glb` | Brushed stainless-steel tripod metro fare turnstile with glowing green pass LED | Original (project license) |
+| `metro_sign.glb` | Hanging backlit double-sided subway station wayfinding lightbox with steel suspension rods | Original (project license) |
+| `trash_bin.glb` | Dented cylindrical steel underground station trash receptacle | Original (project license) |
 
 ---
 

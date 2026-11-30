@@ -8,6 +8,7 @@ const SIZE = 512;
 let orbital: THREE.CubeTexture | null = null;
 let dusk: THREE.CubeTexture | null = null;
 let desert: THREE.CubeTexture | null = null;
+let night: THREE.CubeTexture | null = null;
 
 function hash(x: number, y: number, z: number): number {
   let n = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 2147483647) ^ 9277;
@@ -429,6 +430,56 @@ export function desertSky(): THREE.CubeTexture {
     color.set(Math.min(255, r), Math.min(255, g), Math.min(255, b));
   });
   return desert;
+}
+
+/** Moody midnight urban sky with overcast rain-clouds, pale moonlight, and sodium horizon glow. */
+export function nightSky(): THREE.CubeTexture {
+  if (night) return night;
+  const moon = new THREE.Vector3(-0.32, 0.72, -0.62).normalize();
+  night = paintSky((direction, color) => {
+    const { x, y, z } = direction;
+    const up = Math.max(0, y);
+    const horizon = Math.exp(-up * 5.2);
+    const facing = Math.max(0, direction.dot(moon));
+    const halo = Math.pow(facing, 12);
+    const disc = Math.min(1, Math.max(0, (facing - 0.9982) / 0.0009));
+
+    // Deep slate-indigo midnight zenith -> smoky sodium-teal urban light pollution at horizon.
+    let r = 6 + horizon * 26 + halo * 24 + disc * 155;
+    let g = 10 + horizon * 30 + halo * 34 + disc * 170;
+    let b = 20 + horizon * 38 + halo * 52 + disc * 195;
+
+    if (y > 0.0) {
+      const c1 = noise(x * 3.8 + 2.1, y * 7.5, z * 3.8 - 1.4);
+      const c2 = noise(x * 11.5, y * 15.0, z * 11.5);
+      const cloud = c1 * 0.68 + c2 * 0.32;
+      const alpha = Math.min(0.75, Math.max(0, (cloud - 0.44) * 2.4)) * Math.min(1, y * 4.5);
+      const lit = 0.38 + halo * 0.85;
+      r = r * (1 - alpha) + (24 + horizon * 26) * lit * alpha;
+      g = g * (1 - alpha) + (32 + horizon * 24) * lit * alpha;
+      b = b * (1 - alpha) + (48 + horizon * 20) * lit * alpha;
+    }
+
+    // Subtle rain-soaked dark cityscape silhouette along the low horizon.
+    const elevation = y / Math.max(0.001, Math.hypot(x, z));
+    const bearing = (Math.atan2(z, x) / (Math.PI * 2) + 1) % 1;
+    const block = Math.floor(bearing * 72);
+    const skyline = 0.02 + hash(block, 17, 91) * 0.14;
+    if (elevation < skyline) {
+      r = 5; g = 7; b = 11;
+      // Sparse warm lit apartment windows in the night skyline.
+      if (elevation > 0.01 && elevation < skyline - 0.012) {
+        const wx = Math.floor(bearing * 360);
+        const wy = Math.floor(elevation * 180);
+        const win = hash(wx, wy, 404);
+        if (win > 0.945) {
+          r = 165; g = 132; b = 78;
+        }
+      }
+    }
+    color.set(Math.min(255, r), Math.min(255, g), Math.min(255, b));
+  });
+  return night;
 }
 
 function paintSky(paint: (direction: THREE.Vector3, color: THREE.Vector3) => void): THREE.CubeTexture {

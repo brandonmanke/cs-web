@@ -14,6 +14,7 @@ import type { MapDef } from "../client/src/map/mapdef";
 import { DEPOT } from "../client/src/map/maps/depot";
 import { DUSTYARD } from "../client/src/map/maps/dustyard";
 import { FOUNDRY } from "../client/src/map/maps/foundry";
+import { METRO } from "../client/src/map/maps/metro";
 import { PRACTICE } from "../client/src/map/maps/practice";
 import { RELAY } from "../client/src/map/maps/relay";
 import { SILO } from "../client/src/map/maps/silo";
@@ -21,6 +22,7 @@ import { Flags, MAX_PLAYERS, Mode, Sim, Snapshot, Team } from "../client/src/sim
 import { checkRoutes } from "./maproutes";
 
 const MAPS: Record<string, MapDef> = {
+  metro: METRO,
   dustyard: DUSTYARD,
   foundry: FOUNDRY,
   depot: DEPOT,

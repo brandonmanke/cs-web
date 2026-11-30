@@ -538,9 +538,10 @@ function hazard(seed: number): THREE.CanvasTexture {
 
 export type TextureKey =
   | "concrete" | "concrete_dark" | "metal" | "rust" | "grate" | "brick"
-  | "sand" | "crate" | "tech" | "light" | "hazard" | "alloy" | "deck" | "light_cool" | "glass"
+  | "sand" | "crate" | "tech" | "light" | "light_flicker" | "hazard" | "alloy" | "deck" | "light_cool" | "glass"
   | "sandstone" | "plaster" | "dust_wall" | "industrial_wall" | "wood_door"
-  | "asphalt" | "corrugated" | "shutter" | "wood" | "container" | "crate_wood";
+  | "asphalt" | "corrugated" | "shutter" | "wood" | "container" | "crate_wood"
+  | "metro_tile" | "metro_floor" | "metro_tunnel" | "metro_train" | "metro_sign";
 
 let cache: Map<TextureKey, THREE.Texture> | null = null;
 
@@ -567,6 +568,12 @@ export function textures(): Map<TextureKey, THREE.Texture> {
     ["alloy", photoOr("alloy", () => alloy(702))],
     ["deck", photoOr("deck", () => deck(703))],
     ["light_cool", lightPanel(704, true)],
+    ["light_flicker", lightPanel(706, true)],
+    ["metro_tile", photoOr("metro_tile", () => brick(920))],
+    ["metro_floor", photoOr("metro_floor", () => concrete(921, "#3b3f44"))],
+    ["metro_tunnel", photoOr("metro_tunnel", () => concrete(922, "#2f3338"))],
+    ["metro_train", photoOr("metro_train", () => metalPanel(923))],
+    ["metro_sign", photoOr("metro_sign", () => alloy(924))],
     ["sandstone", photoOr("sandstone", () => sand(901))],
     ["plaster", photoOr("plaster", () => concrete(902, "#b59a6d"))],
     ["dust_wall", photoOr("dust_wall", () => concrete(903, "#b99b6a"))],

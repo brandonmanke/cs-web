@@ -62,6 +62,11 @@ export class Input {
   /** Scroll ticks queued as jumps — the 1.6 bhop binding. */
   private scrollJumps = 0;
   private lockRetry: number | null = null;
+  /** Accumulated look deltas since last render frame, for Source inertial viewmodel sway. */
+  private lookDx = 0;
+  private lookDy = 0;
+  /** One-shot weapon inspect trigger (KeyF). */
+  private pendingInspect = false;
 
   /** Notified whenever pointer lock is gained or lost. */
   onLockChange: ((locked: boolean) => void) | null = null;
@@ -152,6 +157,7 @@ export class Input {
           this.pendingWeapon = weapon;
         }
         if (e.code === "KeyQ" && this.lastWeapon !== 0) this.pendingWeapon = this.lastWeapon;
+        if (e.code === "KeyF") this.pendingInspect = true;
       }
       this.keys.add(e.code);
       // Ctrl+W / Ctrl+digit would otherwise reach the browser while ducking,
@@ -169,9 +175,38 @@ export class Input {
    */
   private applyLook(dx: number, dy: number, sensitivity: number): void {
     const gain = sensitivity * this.fovScale;
-    this.yaw -= dx * gain;
-    this.pitch -= dy * gain;
+    const dYaw = -dx * gain;
+    const dPitch = -dy * gain;
+    this.yaw += dYaw;
+    this.pitch += dPitch;
     this.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, this.pitch));
+    this.lookDx += dYaw;
+    this.lookDy += dPitch;
+  }
+
+  /** Consume accumulated mouse/touch view deltas (radians) for inertial weapon sway. */
+  consumeLookDelta(): [number, number] {
+    const dx = this.lookDx;
+    const dy = this.lookDy;
+    this.lookDx = 0;
+    this.lookDy = 0;
+    return [dx, dy];
+  }
+
+  /** Consume a one-shot weapon inspect press (KeyF). */
+  consumeInspect(): boolean {
+    const hit = this.pendingInspect;
+    this.pendingInspect = false;
+    return hit;
+  }
+
+  /** Current strafe axis (-1 left, +1 right) for subtle Source camera/weapon roll. */
+  get strafeAxis(): number {
+    let s = 0;
+    if (this.keys.has("KeyD")) s += 1;
+    if (this.keys.has("KeyA")) s -= 1;
+    if (this.touch) s = Math.max(-1, Math.min(1, s + this.touch.strafe));
+    return s;
   }
 
   /** A drag on the on-screen look pad, in CSS pixels. */
