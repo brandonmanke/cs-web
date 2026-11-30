@@ -36,6 +36,12 @@ export const PHOTO_TEXTURE_KEYS = [
   "alloy",
   "deck",
   "tech",
+  // Underground Metro Station surfaces
+  "metro_tile",
+  "metro_floor",
+  "metro_tunnel",
+  "metro_train",
+  "metro_sign",
   // Character, first-person glove, and firearm surface sheets
   "ct_head",
   "t_head",
@@ -111,8 +117,8 @@ function prepareProp(raw: THREE.Group, key: PropKey): THREE.Group {
   raw.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(raw);
   const center = box.getCenter(new THREE.Vector3());
-  // Ceiling lamps hang from y = 0 down; floor props stand on y = 0.
-  if (key === "lamp_ind") {
+  // Ceiling lamps and hanging metro signs hang down from y = 0; floor props stand on y = 0.
+  if (key === "lamp_ind" || key === "metro_sign") {
     raw.position.set(-center.x, -box.max.y, -center.z);
   } else {
     raw.position.set(-center.x, -box.min.y, -center.z);
@@ -153,7 +159,10 @@ export async function preloadAssets(): Promise<void> {
     loadedDetail = tex;
   });
 
-  const propKeys: PropKey[] = ["barrel", "crate_wood", "crate_mil", "ammo_box", "lamp_ind"];
+  const propKeys: PropKey[] = [
+    "barrel", "crate_wood", "crate_mil", "ammo_box", "lamp_ind",
+    "metro_bench", "turnstile", "metro_sign", "trash_bin",
+  ];
   const propPromises = propKeys.map(async (key) => {
     const raw = await loadGlb(gltfLoader, `/assets/models/${key}.glb`);
     if (raw) loadedModels.set(key, prepareProp(raw, key));

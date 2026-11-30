@@ -1,7 +1,11 @@
 import * as THREE from "three";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { Character, type Fall, type Look } from "./art/character";
 import { reflectionRoom } from "./art/weapons";
-import { desertSky, DuskTraffic, duskSky, orbitalSky } from "./art/sky";
+import { desertSky, DuskTraffic, duskSky, nightSky, orbitalSky } from "./art/sky";
 import { canvasTexture } from "./art/textures";
 import {
   buildMapGeometry, createWorldFlashUniforms, MAX_WORLD_FLASHES,
@@ -165,13 +169,104 @@ function lerpAngle(a: number, b: number, t: number): number {
   return a + diff * t;
 }
 
+/** Classic Quake/Half-Life fluorescent tube flicker table (12 Hz). */
+const FLICKER_PATTERN = "mmamammmmammamamaaamammma";
+
+/**
+ * Source + subtle PSX grit finish pass:
+ * ACES Filmic tone mapping + sRGB encode + cool-shadow/warm-highlight Source
+ * grade + gentle vignette + subtle 4x4 Bayer ordered color dither (kills dark
+ * tunnel banding and lends crisp retro PSX texture feel without muddiness).
+ */
+const SOURCE_PSX_SHADER = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uExposure: { value: 1.06 },
+    uDitherStrength: { value: 0.72 },
+    uVignette: { value: 0.24 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uExposure;
+    uniform float uDitherStrength;
+    uniform float uVignette;
+    varying vec2 vUv;
+
+    vec3 acesFilm( vec3 x ) {
+      const float a = 2.51;
+      const float b = 0.03;
+      const float c = 2.43;
+      const float d = 0.59;
+      const float e = 0.14;
+      return clamp( ( x * ( a * x + b ) ) / ( x * ( c * x + d ) + e ), 0.0, 1.0 );
+    }
+
+    float bayer4( vec2 p ) {
+      ivec2 i = ivec2( mod( p, 4.0 ) );
+      int idx = i.y * 4 + i.x;
+      if ( idx == 0 ) return 0.0 / 16.0;
+      if ( idx == 1 ) return 8.0 / 16.0;
+      if ( idx == 2 ) return 2.0 / 16.0;
+      if ( idx == 3 ) return 10.0 / 16.0;
+      if ( idx == 4 ) return 12.0 / 16.0;
+      if ( idx == 5 ) return 4.0 / 16.0;
+      if ( idx == 6 ) return 14.0 / 16.0;
+      if ( idx == 7 ) return 6.0 / 16.0;
+      if ( idx == 8 ) return 3.0 / 16.0;
+      if ( idx == 9 ) return 11.0 / 16.0;
+      if ( idx == 10 ) return 1.0 / 16.0;
+      if ( idx == 11 ) return 9.0 / 16.0;
+      if ( idx == 12 ) return 15.0 / 16.0;
+      if ( idx == 13 ) return 7.0 / 16.0;
+      if ( idx == 14 ) return 13.0 / 16.0;
+      return 5.0 / 16.0;
+    }
+
+    void main() {
+      vec3 hdr = texture2D( tDiffuse, vUv ).rgb * uExposure;
+      // Subtle Source split-tone: slightly cooler deep shadows, crisp warm highlights.
+      float lum = dot( hdr, vec3( 0.2126, 0.7152, 0.0722 ) );
+      vec3 shadowTint = vec3( 0.96, 0.99, 1.05 );
+      vec3 highTint = vec3( 1.03, 1.00, 0.96 );
+      hdr *= mix( shadowTint, highTint, smoothstep( 0.05, 0.95, lum ) );
+
+      vec3 col = acesFilm( hdr );
+      // Linear -> sRGB gamma
+      col = pow( col, vec3( 1.0 / 2.2 ) );
+
+      // Gentle cinematic vignette
+      vec2 centered = vUv * 2.0 - 1.0;
+      float vig = 1.0 - dot( centered, centered ) * uVignette;
+      col *= clamp( vig, 0.65, 1.0 );
+
+      // Subtle PSX-inspired 4x4 Bayer ordered dither (6-bit-feel crispness, zero banding).
+      float dither = ( bayer4( gl_FragCoord.xy ) - 0.5 ) * ( 1.0 / 42.0 ) * uDitherStrength;
+      col = clamp( col + vec3( dither ), 0.0, 1.0 );
+
+      gl_FragColor = vec4( col, 1.0 );
+    }
+  `,
+};
+
 export class Renderer {
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
   readonly weaponCamera: THREE.PerspectiveCamera;
   private readonly weaponScene = new THREE.Scene();
   private readonly gl: THREE.WebGLRenderer;
+  private readonly composer: EffectComposer;
+  private readonly bloomPass: UnrealBloomPass;
+  private readonly finishPass: ShaderPass;
   private skyTraffic: DuskTraffic | null = null;
+  private flickerMat: THREE.MeshBasicMaterial | null = null;
+  private flickerClock = 0;
 
   private readonly characters: Character[] = [];
   private readonly shadows: THREE.Mesh[] = [];
@@ -217,9 +312,8 @@ export class Renderer {
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.gl.setSize(window.innerWidth, window.innerHeight);
     this.gl.outputColorSpace = THREE.SRGBColorSpace;
-    // ACES Filmic rolls off HDR lightmap overbrights & PBR highlights cleanly.
-    this.gl.toneMapping = THREE.ACESFilmicToneMapping;
-    this.gl.toneMappingExposure = 1.06;
+    // Tone mapping & sRGB encode happen once at the end of the HDR EffectComposer pipeline.
+    this.gl.toneMapping = THREE.NoToneMapping;
     container.appendChild(this.gl.domElement);
 
     this.camera = new THREE.PerspectiveCamera(
@@ -293,6 +387,31 @@ export class Renderer {
       [Puff.blood]: makeDecalMat(Puff.blood),
     };
 
+    // HDR post-processing pipeline: world -> depth-cleared weapon -> selective bloom -> Source/PSX finish.
+    const rt = new THREE.WebGLRenderTarget(
+      Math.max(1, window.innerWidth),
+      Math.max(1, window.innerHeight),
+      { type: THREE.HalfFloatType, samples: 4 },
+    );
+    this.composer = new EffectComposer(this.gl, rt);
+    this.composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.composer.setSize(window.innerWidth, window.innerHeight);
+    const worldPass = new RenderPass(this.scene, this.camera);
+    const weaponPass = new RenderPass(this.weaponScene, this.weaponCamera);
+    weaponPass.clear = false;
+    weaponPass.clearDepth = true;
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.38,  // subtle, crisp Source HDR glow
+      0.52,  // soft halo radius
+      1.06,  // only HDR emissives (fluorescents, backlit signs, muzzle flashes, sparks) bloom
+    );
+    this.finishPass = new ShaderPass(SOURCE_PSX_SHADER);
+    this.composer.addPass(worldPass);
+    this.composer.addPass(weaponPass);
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(this.finishPass);
+
     window.addEventListener("resize", () => this.resize());
   }
 
@@ -302,6 +421,8 @@ export class Renderer {
     this.weaponCamera.aspect = this.camera.aspect;
     this.weaponCamera.updateProjectionMatrix();
     this.gl.setSize(window.innerWidth, window.innerHeight);
+    this.composer.setSize(window.innerWidth, window.innerHeight);
+    this.bloomPass.setSize(window.innerWidth, window.innerHeight);
   }
 
   setFov(fov: number): void {
@@ -327,6 +448,7 @@ export class Renderer {
     this.scene.background = map.sky === "orbital" ? orbitalSky()
       : map.sky === "dusk" ? duskSky()
       : map.sky === "desert" ? desertSky()
+      : map.sky === "night" ? nightSky()
       : new THREE.Color(map.background);
     this.scene.fog = new THREE.Fog(map.background, map.fog[0], map.fog[1]);
     if (this.skyTraffic) {
@@ -352,7 +474,14 @@ export class Renderer {
       map.brushes, map.lights, map.ambient, probe, map.sun, map.props, map.decals,
       trace, this.worldFlashUniforms,
     );
-    for (const mesh of built.meshes) this.scene.add(mesh);
+    this.flickerMat = null;
+    for (const mesh of built.meshes) {
+      this.scene.add(mesh);
+      if (mesh.name === "world:light_flicker" && mesh instanceof THREE.Mesh &&
+          mesh.material instanceof THREE.MeshBasicMaterial) {
+        this.flickerMat = mesh.material;
+      }
+    }
     return built.shadowRays;
   }
 
@@ -665,29 +794,35 @@ export class Renderer {
 
   /** `eyeHeight` overrides the interpolated stance height — the death cam. */
   render(prev: Snapshot, curr: Snapshot, alpha: number, dt: number, yaw: number,
-         pitch: number, bob: number, eyeHeight?: number): void {
+         pitch: number, bob: number, eyeHeight?: number, roll = 0, landDip = 0): void {
     const lerp = (a: number, b: number) => a + (b - a) * alpha;
     const eyeY = lerp(prev.origin[1]!, curr.origin[1]!) +
       (eyeHeight ?? lerp(prev.eyeHeight, curr.eyeHeight));
     // The death cam flies the camera on its own terms; smoothing would fight it.
-    // The living eye also rides the view bob the weapon does.
+    // The living eye rides the view bob and landing spring dip the weapon does.
     const cameraY = eyeHeight === undefined
-      ? this.smoothStep(eyeY, (curr.flags & Flags.onGround) !== 0, dt) + bob
+      ? this.smoothStep(eyeY, (curr.flags & Flags.onGround) !== 0, dt) + bob + landDip * 0.65
       : eyeY;
 
     this.camera.position.set(
       lerp(prev.origin[0]!, curr.origin[0]!), cameraY,
       lerp(prev.origin[2]!, curr.origin[2]!),
     );
-    this.camera.rotation.set(pitch + curr.punchPitch, yaw + curr.punchYaw, 0);
+    this.camera.rotation.set(pitch + curr.punchPitch, yaw + curr.punchYaw, eyeHeight === undefined ? roll : 0);
     this.skyTraffic?.update(dt, this.camera.position);
+
+    // Classic Quake/Half-Life flickering fluorescent tube envelope (12 Hz).
+    if (this.flickerMat) {
+      this.flickerClock += dt;
+      const ch = FLICKER_PATTERN[Math.floor(this.flickerClock * 12) % FLICKER_PATTERN.length]!;
+      const level = (ch.charCodeAt(0) - 97) / 12; // 'a' = 0 (off), 'm' = 1 (full)
+      const pulse = 0.22 + level * 0.85;
+      this.flickerMat.color.setRGB(1.20 * pulse, 1.60 * pulse, 1.88 * pulse);
+    }
+
     this.lightWeapon(dt);
-    this.gl.render(this.scene, this.camera);
     this.weaponCamera.position.copy(this.camera.position);
     this.weaponCamera.quaternion.copy(this.camera.quaternion);
-    this.gl.autoClear = false;
-    this.gl.clearDepth();
-    this.gl.render(this.weaponScene, this.weaponCamera);
-    this.gl.autoClear = true;
+    this.composer.render();
   }
 }

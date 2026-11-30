@@ -4,6 +4,15 @@ import type { Vec3 } from "../client/src/map/brush";
 // Authored walking routes, with feet positions at each checkpoint. These use
 // the real player hull and pmove, not point rays or a separate navigation model.
 const ROUTES: Record<string, Record<string, Vec3[]>> = {
+  metro: {
+    // Remember: world z = -tb_y, so North (CT) is -Z and South (T) is +Z.
+    "west platform": [[-400, 48, -760], [-400, 48, 0], [-400, 48, 760]],
+    "east platform": [[400, 48, -760], [400, 48, 0], [400, 48, 760]],
+    "east track pit": [[152, 48, -760], [152, 0, -400], [152, 0, 400], [152, 48, 760]],
+    "through metro train": [[-400, 48, -96], [-280, 48, -96], [-160, 32, -96], [-160, 32, 96], [152, 0, 96]],
+    "overhead skybridge": [[-512, 48, -544], [-512, 160, 0], [0, 160, 0], [512, 160, 0], [512, 48, 544]],
+    "maintenance tunnel": [[-400, 48, -544], [-656, 48, -544], [-656, 48, 0], [-656, 48, 544], [-400, 48, 544]],
+  },
   dustyard: {
     // Remember: world z = -tb_y, so North (CT) is -Z and South (T) is +Z.
     "mid doors": [[0, 0, 720], [0, 0, 120], [0, 0, -120], [0, 0, -360]],

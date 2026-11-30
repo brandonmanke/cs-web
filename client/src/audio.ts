@@ -141,6 +141,8 @@ export class GameAudio {
   private noise: AudioBuffer | null = null;
   private readonly samples = new Map<string, AudioBuffer>();
   private samplesLoading = false;
+  private ambienceMode: "none" | "metro" = "none";
+  private ambienceStarted = false;
   private volume = DEFAULT_VOLUME;
   private occlusion: ((at: Point) => number) | null = null;
 
@@ -227,8 +229,61 @@ export class GameAudio {
    * only ever resumes audio in a real tap handler, and the first actual sound
    * is several frames after one.
    */
+  /** Select optional continuous room-tone ambience (started once audio unlocks). */
+  setAmbience(mode: "none" | "metro"): void {
+    this.ambienceMode = mode;
+    if (this.ctx && mode === "metro" && !this.ambienceStarted) {
+      this.startMetroAmbience(this.ctx);
+    }
+  }
+
+  /** Subtle underground subway room tone: distant transformer hum + tunnel draft + ballast buzz. */
+  private startMetroAmbience(ctx: AudioContext): void {
+    if (!this.master || this.ambienceStarted) return;
+    this.ambienceStarted = true;
+
+    const bed = ctx.createGain();
+    bed.gain.value = 0.055;
+    bed.connect(this.master);
+
+    // Distant sub-station 58 Hz + 116 Hz electrical hum
+    for (const [freq, gainVal] of [[58, 0.32], [116, 0.14]] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      const g = ctx.createGain();
+      g.gain.value = gainVal;
+      osc.connect(g).connect(bed);
+      osc.start();
+    }
+
+    // Airy subterranean ventilation / distant tunnel draft (looped lowpassed noise)
+    const draftLen = ctx.sampleRate * 3;
+    const draftBuf = ctx.createBuffer(1, draftLen, ctx.sampleRate);
+    const ch = draftBuf.getChannelData(0);
+    let lp = 0;
+    for (let i = 0; i < draftLen; ++i) {
+      lp += (Math.random() * 2 - 1 - lp) * 0.04;
+      ch[i] = lp;
+    }
+    const draft = ctx.createBufferSource();
+    draft.buffer = draftBuf;
+    draft.loop = true;
+    const filt = ctx.createBiquadFilter();
+    filt.type = "bandpass";
+    filt.frequency.value = 210;
+    filt.Q.value = 0.7;
+    const dg = ctx.createGain();
+    dg.gain.value = 0.65;
+    draft.connect(filt).connect(dg).connect(bed);
+    draft.start();
+  }
+
   unlock(): void {
-    this.ensure();
+    const ctx = this.ensure();
+    if (this.ambienceMode === "metro" && !this.ambienceStarted) {
+      this.startMetroAmbience(ctx);
+    }
   }
 
   private out(): AudioNode {

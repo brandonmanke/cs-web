@@ -466,6 +466,30 @@ Next, in order:
     feel in dark tunnels/interiors).
   - Headless radiosity, penumbra, light-probe, and atlas-budget regression suite
     (`npm run test:lighting`).
+- **M-source-metro (Source + Subtle PSX Feel & Underground Metro Default Map)** — landed on `feat/source-metro-overhaul`:
+  - New default map **`metro`** (`client/src/map/maps/metro.map`, TrenchBroom
+    Valve-220): nighttime underground subway station with damp glazed-tile
+    platforms, sunken tracks, walkable parked commuter train car with glowing
+    headlights and warm cabin strip, overhead glass-and-steel skybridge, warm
+    amber West maintenance corridor, flickering fluorescent fixture, backlit
+    station signs, turnstiles, benches, and an open midnight street skylight
+    (`nightSky()`).
+  - Source + subtle PSX rendering stack (`client/src/renderer.ts`,
+    `client/src/map/build.ts`): `EffectComposer` with `HalfFloatType` MSAA
+    target, selective `UnrealBloomPass` for HDR emissives/muzzle flashes,
+    custom ACES + Source split-tone + 4×4 Bayer ordered dither finish pass,
+    wet-tile/terrazzo/steel Fresnel specular sheen + muzzle-flash Blinn-Phong
+    glints, additive Fresnel volumetric light cones, and Quake/HL fluorescent
+    flicker envelope.
+  - 95% Source first-person feel (`client/src/viewmodel.ts`,
+    `client/src/input.ts`): inertial mouse-look weapon sway, subtle strafe
+    camera/gun roll (`cl_rollangle`), critically damped landing spring dip,
+    pistol slide blowback & rifle bolt reciprocation on fire, crouch tuck, and
+    `F`-key weapon inspect.
+  - Upgraded Blender 5.3 low-poly weapons (`ak47`, `m4a1`, `mp5`, `knife` with
+    tritium sights & cavity vertex AO), sculpted gloved hands with wristwatch
+    & creased BDU sleeves, and bespoke metro textures/props, plus subtle
+    underground metro room-tone ambience (`client/src/audio.ts`).
 
 ## 8. Rules that don't change
 

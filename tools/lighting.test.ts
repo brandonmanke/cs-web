@@ -6,6 +6,7 @@ import { buildMapGeometry, sampleLightProbe } from "../client/src/map/build";
 import type { SunLight } from "../client/src/map/mapdef";
 import { DUSTYARD } from "../client/src/map/maps/dustyard";
 import { FOUNDRY } from "../client/src/map/maps/foundry";
+import { METRO } from "../client/src/map/maps/metro";
 import { Sim } from "../client/src/sim";
 
 // Minimal canvas shim so procedural texture fallbacks run offline in Node.
@@ -195,8 +196,8 @@ test("soft solar disc penumbra produces smooth intermediate shadow values across
   assert.ok(midCount > 20, `expected smooth penumbra transition luxels, found ${midCount}`);
 });
 
-test("dustyard and foundry bake cleanly within atlas and latency budgets and light probes separate sun vs tunnel", async () => {
-  for (const map of [DUSTYARD, FOUNDRY]) {
+test("metro, dustyard and foundry bake cleanly within atlas and latency budgets and light probes separate zones", async () => {
+  for (const map of [METRO, DUSTYARD, FOUNDRY]) {
     const sim = await Sim.load();
     for (const b of map.brushes) {
       if (b.solid !== false) sim.addBrush(brushPlaneArray(b), b.surface);

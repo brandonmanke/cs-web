@@ -28,7 +28,8 @@ export function surfaceForTexture(tex: string): Surface {
   }
   if (t === "metal" || t === "rust" || t === "grate" || t === "tech" || t === "alloy" ||
       t === "deck" || t === "hazard" || t === "corrugated" || t === "shutter" ||
-      t === "container" || t === "light" || t === "light_cool" || t === "glass") {
+      t === "container" || t === "light" || t === "light_cool" || t === "light_flicker" ||
+      t === "glass" || t === "metro_train" || t === "metro_sign") {
     return Surface.metal;
   }
   if (t === "sand") return Surface.sand;
@@ -205,7 +206,8 @@ export function parseValveMap(name: string, source: string): MapDef {
       else if (ent.props.mode === "team") mode = Mode.team;
       if (ent.props.bots !== undefined) bots = Number(ent.props.bots) || bots;
       if (ent.props.background) background = parseInt(ent.props.background.replace(/^#|^0x/i, ""), 16);
-      if (ent.props.sky === "desert" || ent.props.sky === "dusk" || ent.props.sky === "orbital") {
+      if (ent.props.sky === "desert" || ent.props.sky === "dusk" ||
+          ent.props.sky === "orbital" || ent.props.sky === "night") {
         sky = ent.props.sky;
       }
       if (ent.props.fog) {

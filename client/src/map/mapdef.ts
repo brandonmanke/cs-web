@@ -23,7 +23,16 @@ export interface SunLight {
   skyIntensity: number;
 }
 
-export type PropKey = "barrel" | "crate_wood" | "crate_mil" | "ammo_box" | "lamp_ind";
+export type PropKey =
+  | "barrel"
+  | "crate_wood"
+  | "crate_mil"
+  | "ammo_box"
+  | "lamp_ind"
+  | "metro_bench"
+  | "turnstile"
+  | "metro_sign"
+  | "trash_bin";
 
 /** Non-solid (or clip-wrapped) 3D GLB prop placed in the map. */
 export interface PropDef {
@@ -64,6 +73,6 @@ export interface MapDef {
   decals?: MapDecalDef[];
   background: number;
   /** Optional procedural sky; maps without one keep their solid background. */
-  sky?: "orbital" | "dusk" | "desert";
+  sky?: "orbital" | "dusk" | "desert" | "night";
   fog: [number, number];
 }
